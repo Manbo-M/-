@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>カレンダー作成ツール | 試作品</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Noto Sans JP", "Yu Gothic", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f5f7; color: #222; }
+  .wrap { width: min(1100px, calc(100% - 32px)); margin: 32px auto; }
+  h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 30px); }
+  .lead { margin: 0 0 24px; color: #666; line-height: 1.7; }
+  .panel { background: #fff; border: 1px solid #e5e5e8; border-radius: 16px; padding: 20px; box-shadow: 0 4px 18px #00000008; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin-bottom: 18px; }
+  label { display: grid; gap: 6px; font-size: 13px; color: #555; font-weight: 650; }
+  select { min-width: 118px; height: 42px; border: 1px solid #d5d5da; border-radius: 9px; background: white; padding: 0 12px; color: #222; font: inherit; }
+  button { height: 42px; border: 0; border-radius: 9px; padding: 0 18px; background: #292929; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+  button:hover { opacity: .88; }
+  .secondary { background: #ececf0; color: #333; }
+  .preview { overflow: auto; background: #ededf0; border-radius: 12px; padding: 12px; }
+  canvas { display: block; width: 100%; height: auto; background: white; }
+  .note { margin: 14px 2px 0; color: #777; font-size: 12px; line-height: 1.7; }
+  .status { min-height: 1.4em; margin: 10px 2px 0; color: #39734a; font-size: 13px; }
+  @media (max-width: 600px) { .wrap { margin: 18px auto; } .panel { padding: 14px; } .controls { gap: 10px; } select { min-width: 105px; } }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>カレンダー作成ツール</h1>
+  <p class="lead">テンプレートを使って、年月と日付を自動配置します。完成したカレンダーはPNG画像として保存できます。</p>
+  <section class="panel">
+    <div class="controls">
+      <label>年<select id="year"></select></label>
+      <label>月<select id="month"></select></label>
+      <button id="update" type="button">カレンダーを更新</button>
+      <button id="download" class="secondary" type="button">PNGを保存</button>
+    </div>
+    <div class="preview"><canvas id="calendar" width="1748" height="1181" aria-label="カレンダーのプレビュー"></canvas></div>
+    <p class="note">出力サイズ：1748 × 1181 px（はがき横向き・300dpi相当）。この試作品はブラウザ内で動作し、入力した年月や予定をサーバーへ送信しません。</p>
+    <p class="status" id="status" role="status"></p>
+  </section>
+</main>
+<script>
+(() => {
+  const W = 1748, H = 1181;
+  const canvas = document.getElementById('calendar');
+  const ctx = canvas.getContext('2d');
+  const yearSelect = document.getElementById('year');
+  const monthSelect = document.getElementById('month');
+  const status = document.getElementById('status');
+  const template = new Image();
+  template.src = './template.webp';
+
+  const now = new Date();
+  for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 8; y++) {
+    const option = document.createElement('option');
+    option.value = y; option.textContent = `${y}年`;
+    if (y === now.getFullYear()) option.selected = true;
+    yearSelect.append(option);
+  }
+  for (let m = 1; m <= 12; m++) {
+    const option = document.createElement('option');
+    option.value = m; option.textContent = `${m}月`;
+    if (m === now.getMonth() + 1) option.selected = true;
+    monthSelect.append(option);
+  }
+
+  // テンプレート画像上の配置（1748×1181px基準）
+  const grid = { left: 54, top: 393, right: 1718, bottom: 1128 };
+  const cellW = (grid.right - grid.left) / 7;
+  const cellH = (grid.bottom - grid.top) / 6;
+
+  function draw() {
+    if (!template.complete || !template.naturalWidth) return;
+    const year = Number(yearSelect.value);
+    const month = Number(monthSelect.value);
+    ctx.clearRect(0, 0, W, H);
+    ctx.drawImage(template, 0, 0, W, H);
+
+    // 年月表示
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#111';
+    ctx.font = '700 76px "Noto Sans JP", "Yu Gothic", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(year), 52, 126);
+    ctx.font = '700 100px "Noto Sans JP", "Yu Gothic", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${month}月`, 1690, 124);
+
+    // 月曜始まり。getDay() の日曜=0 を月曜始まりの列番号へ変換
+    const firstDay = new Date(year, month - 1, 1).getDay();
+    const startColumn = (firstDay + 6) % 7;
+    const daysInMonth = new Date(year, month, 0).getDate();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = '600 34px "Noto Sans JP", "Yu Gothic", sans-serif';
+    for (let day = 1; day <= daysInMonth; day++) {
+      const index = startColumn + day - 1;
+      const row = Math.floor(index / 7);
+      const col = index % 7;
+      const x = grid.left + col * cellW + 13;
+      const y = grid.top + row * cellH + 12;
+      ctx.fillStyle = col === 5 ? '#4779c7' : col === 6 ? '#e35e63' : '#111';
+      ctx.fillText(String(day), x, y);
+    }
+    status.textContent = `${year}年${month}月のカレンダーを表示しています。`;
+  }
+
+  template.onload = draw;
+  template.onerror = () => { status.textContent = 'テンプレート画像を読み込めませんでした。index.html と template.webp を同じフォルダに置いてください。'; status.style.color = '#b42318'; };
+  document.getElementById('update').addEventListener('click', draw);
+  yearSelect.addEventListener('change', draw);
+  monthSelect.addEventListener('change', draw);
+  document.getElementById('download').addEventListener('click', () => {
+    draw();
+    const link = document.createElement('a');
+    link.download = `calendar-${yearSelect.value}-${String(monthSelect.value).padStart(2, '0')}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    status.textContent = 'PNG画像を保存しました。';
+  });
+  if (template.complete && template.naturalWidth) draw();
+})();
+</script>
+</body>
+</html>
